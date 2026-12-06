@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #1b1f2e; }
+    #numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    #numbers div { border: 1px solid #dde0ea; border-radius: 10px; padding: 12px; }
+    #numbers b { display: block; font-size: 28px; }
+    table { border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #dde0ea; padding: 6px 14px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>Server dashboard</h1>
+  <p id="status">Loading...</p>
+  <div id="numbers"></div>
+
+  <h2>Protocols</h2>
+  <table>
+    <tr><th>Protocol</th><th>Packets in</th><th>Packets out</th><th>Bytes in</th><th>Bytes out</th><th>Avg bytes per packet sent</th></tr>
+    <tbody id="protocols"></tbody>
+  </table>
+
+  <h2>Connected phones</h2>
+  <table>
+    <tr><th>User</th><th>Protocol</th><th>Address</th><th>Round trip</th><th>Connected for</th></tr>
+    <tbody id="clients"></tbody>
+  </table>
+
+  <script>
+    // Asks the server for its numbers (GET /api/metrics) once a second and shows them.
+
+    function addRow(table, cells) {
+      const row = document.createElement('tr');
+      for (const cell of cells) {
+        const td = document.createElement('td');
+        td.textContent = cell;
+        row.append(td);
+      }
+      table.append(row);
+    }
+
+    async function refresh() {
+      try {
+        const m = await (await fetch('/api/metrics')).json();
+        document.getElementById('status').textContent = 'Live. Server running for ' + m.uptimeSec + ' s.';
+
+        const numbers = {
+          'Active connections': m.activeConnections,
+          'Packets in per second': m.packetsInPerSec,
+          'Packets out per second': m.packetsOutPerSec,
+          'Bytes in per second': m.bytesInPerSec,
+          'Bytes out per second': m.bytesOutPerSec,
+          'Chat messages': m.chatMessages,
+          'Duplicates dropped': m.duplicatesDropped,
+          'Bad packets': m.badPackets,
+          'Connections since start': m.connectionsTotal,
+        };
+        const box = document.getElementById('numbers');
+        box.innerHTML = '';
+        for (const [label, value] of Object.entries(numbers)) {
+          const card = document.createElement('div');
+          const number = document.createElement('b');
+          number.textContent = value;
+          card.append(number, label);
+          box.append(card);
+        }
+
+        const protocols = document.getElementById('protocols');
+        protocols.innerHTML = '';
+        for (const [name, p] of Object.entries(m.protocols)) {
+          const average = p.packetsOut ? (p.bytesOut / p.packetsOut).toFixed(1) : '-';
+          addRow(protocols, [name.toUpperCase(), p.packetsIn, p.packetsOut, p.bytesIn, p.bytesOut, average]);
+        }
+
+        const clients = document.getElementById('clients');
+        clients.innerHTML = '';
+        for (const c of m.clients) {
+          addRow(clients, [c.user ?? '(not logged in)', c.protocol.toUpperCase(), c.address,
+            c.rttMs < 0 ? '-' : c.rttMs + ' ms', c.connectedSec + ' s']);
+        }
+      } catch (error) {
+        document.getElementById('status').textContent = 'Cannot reach the server, retrying...';
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>
