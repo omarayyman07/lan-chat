@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAN Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <form id="login">
+    <h1>LAN Chat</h1>
+    <label>Username <input id="username" autocapitalize="none" required></label>
+    <label>Password <input id="password" type="password" required></label>
+    <label>Protocol
+      <select id="protocol">
+        <option value="json">JSON</option>
+        <option value="chtp">CHTP (our own protocol)</option>
+      </select>
+    </label>
+    <p id="login-error" class="error"></p>
+    <button name="mode" value="login" class="primary">Log in</button>
+    <button name="mode" value="register">Create account</button>
+  </form>
+
+  <div id="app" hidden>
+    <aside id="sidebar">
+      <header>
+        <b id="me"></b>
+        <span id="status"></span>
+        <button id="logout">Log out</button>
+      </header>
+      <ul id="chats"></ul>
+      <details id="new-group">
+        <summary>New group</summary>
+        <form id="group-form">
+          <input id="group-name" placeholder="Group name" required>
+          <div id="group-members"></div>
+          <button class="primary">Create group</button>
+        </form>
+      </details>
+    </aside>
+
+    <main id="chat">
+      <header>
+        <button id="back">&lsaquo; Back</button>
+        <b id="chat-title"></b>
+      </header>
+      <div id="messages"></div>
+      <form id="composer">
+        <input id="text" placeholder="Message" autocomplete="off">
+        <button class="primary">Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="protocol.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
