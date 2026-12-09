@@ -14,27 +14,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Saves users, groups and messages, so nothing is lost when the server restarts.
- *
- * Each kind of record has its own text file in the data folder: one record per line,
- * fields separated by tabs. New records are only ever ADDED at the end of a file
- * (append-only), and a line is written to disk BEFORE the server confirms anything.
- * At startup the files are read back into memory; after that, all reads come from memory.
- *
- *   users.txt      name, salt, password hash
- *   groups.txt     id, name, members (comma-separated)
- *   messages.txt   id, chat, from, time, cid, text
- */
+// Saves users, groups and messages in three text files and keeps a copy in memory.
+// Files are append-only: one record per line, fields separated by tabs.
 public class Store {
     private final Path usersFile;
     private final Path groupsFile;
     private final Path messagesFile;
 
-    private final Map<String, String[]> users = new LinkedHashMap<>();    // name -> {salt, hash}
-    private final List<Group> groups = new ArrayList<>();                 // group with id N is at index N-1
-    private final List<Message> messages = new ArrayList<>();             // message with id N is at index N-1
-    private final Map<String, Message> messagesByCid = new HashMap<>();   // "user|cid" -> message
+    private final Map<String, String[]> users = new LinkedHashMap<>();
+    private final List<Group> groups = new ArrayList<>();
+    private final List<Message> messages = new ArrayList<>();
+    // "sender|cid" -> message, used to catch duplicates quickly
+    private final Map<String, Message> messagesByCid = new HashMap<>();
 
     public Store(Path folder) throws IOException {
         Files.createDirectories(folder);
@@ -42,6 +33,7 @@ public class Store {
         groupsFile = folder.resolve("groups.txt");
         messagesFile = folder.resolve("messages.txt");
 
+        // load everything back at start-up, so a restart loses nothing
         for (String[] f : readFile(usersFile)) {
             users.put(f[0], new String[]{f[1], f[2]});
         }
@@ -57,8 +49,6 @@ public class Store {
                 + messages.size() + " messages from " + folder.toAbsolutePath());
     }
 
-    // ---------------------------------------------------------------- users
-
     public boolean userExists(String name) {
         return users.containsKey(name);
     }
@@ -67,7 +57,7 @@ public class Store {
         return new ArrayList<>(users.keySet());
     }
 
-    /** Saves a new user. The password itself is never stored, only SHA-256(salt + password). */
+    // we never store the password, only a random salt and SHA-256(salt + password)
     public void addUser(String name, String password) throws IOException {
         String salt = randomHex();
         String hash = sha256(salt + password);
@@ -75,13 +65,10 @@ public class Store {
         users.put(name, new String[]{salt, hash});
     }
 
-    /** Hashes the typed password with the user's salt and compares it with the saved hash. */
     public boolean checkPassword(String name, String password) {
         String[] saltAndHash = users.get(name);
         return saltAndHash != null && sha256(saltAndHash[0] + password).equals(saltAndHash[1]);
     }
-
-    // ---------------------------------------------------------------- groups
 
     public Group createGroup(String name, List<String> members) throws IOException {
         Group group = new Group(groups.size() + 1, name, List.copyOf(members));
@@ -98,12 +85,7 @@ public class Store {
         return result;
     }
 
-    /**
-     * Who is in a chat:
-     *   "d:alice:bob" = direct chat between alice and bob (names in alphabetical order)
-     *   "g:3"         = group 3
-     * Returns an empty list if the chat id is not valid.
-     */
+    // "d:alice:bob" = direct chat (names sorted), "g:3" = group 3; unknown chats have no members
     public List<String> membersOf(String chat) {
         String[] parts = chat.split(":");
         if (parts.length == 3 && parts[0].equals("d") && parts[1].compareTo(parts[2]) < 0
@@ -117,9 +99,7 @@ public class Store {
         return List.of();
     }
 
-    // ---------------------------------------------------------------- messages
-
-    /** Saves a new message with the next id: first to the file, then in memory. */
+    // ids count up 1, 2, 3, ... phones use the last id they have for SYNC
     public Message saveMessage(String chat, String from, String cid, String text) throws IOException {
         Message m = new Message(messages.size() + 1, chat, from, System.currentTimeMillis(), cid, text);
         appendLine(messagesFile, String.valueOf(m.id()), m.chat(), m.from(), String.valueOf(m.time()), m.cid(), m.text());
@@ -128,20 +108,17 @@ public class Store {
         return m;
     }
 
-    /** The message this user already sent with this cid, or null. Used to drop duplicates. */
     public Message findMessage(String from, String cid) {
         return messagesByCid.get(from + "|" + cid);
     }
 
-    /** Every message with an id greater than afterId, oldest first. */
+    // ids start at 1, so message id n is at index n - 1
     public List<Message> messagesAfter(long afterId) {
-        int start = (int) Math.max(0, Math.min(afterId, messages.size()));   // message id N is at index N-1
+        int start = (int) Math.max(0, Math.min(afterId, messages.size()));
         return new ArrayList<>(messages.subList(start, messages.size()));
     }
 
-    // ---------------------------------------------------------------- file helpers
-
-    /** Adds one record as a new line at the end of a file. Tabs and newlines in values are escaped. */
+    // escape tabs and new lines so one record always stays on one line
     private static void appendLine(Path file, String... fields) throws IOException {
         StringBuilder line = new StringBuilder();
         for (String field : fields) {
@@ -151,7 +128,6 @@ public class Store {
         Files.writeString(file, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 
-    /** Reads every line of a file and splits it back into its fields. */
     private static List<String[]> readFile(Path file) throws IOException {
         List<String[]> records = new ArrayList<>();
         if (!Files.exists(file)) return records;
@@ -164,7 +140,6 @@ public class Store {
         return records;
     }
 
-    /** Undoes the escaping done in appendLine: \t -> tab, \n -> newline, \\ -> backslash. */
     private static String unescape(String text) {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {

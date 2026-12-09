@@ -20,6 +20,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+// Performance tests for the report. Run against a separate server: run.bat 8081 bench-data
+// Measures protocol speed/size, latency, scalability and group fan-out, and counts lost/duplicate messages.
 public class Benchmark {
     static final int MESSAGES = 200;
     static String serverUrl;
@@ -46,6 +48,7 @@ public class Benchmark {
         System.exit(0);
     }
 
+    // encode and decode the same packet many times with each protocol
     static void compareProtocols() {
         Packet sample = new Packet("MSG").put("id", 1234).put("chat", "d:alice:bob").put("from", "alice")
                 .put("time", System.currentTimeMillis()).put("cid", "3f9a1c2e7b4d4e8f")
@@ -54,6 +57,7 @@ public class Benchmark {
         System.out.println("Protocol comparison (same MSG packet, " + rounds + " rounds)");
         for (Codec codec : List.of(new JsonCodec(), new ChtpCodec())) {
             String text = codec.encode(sample);
+            // warm-up first, so Java has compiled the code before we time it
             for (int i = 0; i < rounds; i++) codec.decode(codec.encode(sample));
 
             long start = System.nanoTime();
@@ -69,6 +73,7 @@ public class Benchmark {
         }
     }
 
+    // each sender sends to its own receiver, all pairs at the same time
     static Result runDirectChats(String protocol, int pairs) throws Exception {
         List<Client> senders = new ArrayList<>();
         List<Client> receivers = new ArrayList<>();
@@ -116,6 +121,7 @@ public class Benchmark {
         System.out.printf("  %-5s %8d %9.2f %9.2f %9.2f %6d %6d%n", protocol, clients, r.avgMs, r.p95Ms, r.maxMs, r.lost, r.duplicates);
     }
 
+    // latency = arrival time - send time written in the message (same laptop, same clock)
     record Result(double avgMs, double p95Ms, double maxMs, int lost, int duplicates) {
         static Result collect(List<Client> receivers) throws InterruptedException {
             List<Double> latencies = new ArrayList<>();
@@ -128,6 +134,7 @@ public class Benchmark {
                     Packet p = receiver.inbox.poll(500, TimeUnit.MILLISECONDS);
                     if (p == null && seenIds.size() >= MESSAGES) break;
                     if (p == null || !p.type.equals("MSG")) continue;
+                    // seen this id before = duplicate
                     if (!seenIds.add(p.get("id"))) {
                         duplicates++;
                         continue;
@@ -135,6 +142,7 @@ public class Benchmark {
                     long sentAt = Long.parseLong(p.get("text").substring("sent at ".length()));
                     latencies.add((Long.parseLong(p.get("receivedAt")) - sentAt) / 1_000_000.0);
                 }
+                // every id we never received counts as lost
                 lost += MESSAGES - seenIds.size();
             }
             Collections.sort(latencies);
@@ -146,6 +154,7 @@ public class Benchmark {
         }
     }
 
+    // a fake phone using Java's built-in WebSocket client
     static class Client implements WebSocket.Listener {
         final Codec codec;
         final String user;

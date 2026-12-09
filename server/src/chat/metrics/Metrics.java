@@ -7,23 +7,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Live server statistics: shown on /dashboard (as JSON from /api/metrics) and printed every 10 s.
- *
- * Counters only ever go up. Once a second a timer compares them with one second earlier,
- * which gives the rates (packets per second, bytes per second).
- * Many connection threads update these numbers at once, so the methods are synchronized.
- */
+// Counters for the dashboard. Methods are synchronized because every phone thread updates them.
 public class Metrics {
     private final long startTime = System.currentTimeMillis();
 
-    // totals since the server started
     private long connections, chatMessages, duplicatesDropped, badPackets;
     private long packetsIn, packetsOut, bytesIn, bytesOut;
-    // per protocol: {packets in, packets out, bytes in, bytes out}
+    // per protocol: packets in, packets out, bytes in, bytes out
     private final Map<String, long[]> perProtocol = new LinkedHashMap<>();
 
-    // rates over the last second, and the totals one second ago (to compute them)
     private long packetsInPerSec, packetsOutPerSec, bytesInPerSec, bytesOutPerSec;
     private long lastPacketsIn, lastPacketsOut, lastBytesIn, lastBytesOut;
 
@@ -56,7 +48,7 @@ public class Metrics {
 
     public synchronized void countBadPacket() { badPackets++; }
 
-    /** Starts a background thread that updates the rates every second and prints a summary every 10 s. */
+    // once a second: rate = total now - total one second ago
     public void startTimer() {
         Thread timer = new Thread(() -> {
             for (int second = 1; ; second++) {
@@ -81,11 +73,11 @@ public class Metrics {
                 }
             }
         });
-        timer.setDaemon(true);   // this thread should not keep the program running on its own
+        timer.setDaemon(true);
         timer.start();
     }
 
-    /** All the numbers as JSON, for the dashboard. */
+    // the JSON that /api/metrics returns to the dashboard
     public synchronized String toJson(List<ClientSession> sessions) {
         StringBuilder protocols = new StringBuilder();
         for (Map.Entry<String, long[]> p : perProtocol.entrySet()) {

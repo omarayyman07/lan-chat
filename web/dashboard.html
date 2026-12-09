@@ -31,7 +31,6 @@
   </table>
 
   <script>
-    // Asks the server for its numbers (GET /api/metrics) once a second and shows them.
 
     function addRow(table, cells) {
       const row = document.createElement('tr');
@@ -43,6 +42,7 @@
       table.append(row);
     }
 
+    // ask the server for /api/metrics and redraw the numbers and tables
     async function refresh() {
       try {
         const m = await (await fetch('/api/metrics')).json();
@@ -88,6 +88,7 @@
     }
 
     refresh();
+    // refresh every second
     setInterval(refresh, 1000);
   </script>
 </body>

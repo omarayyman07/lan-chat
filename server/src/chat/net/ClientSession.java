@@ -4,16 +4,19 @@ import chat.protocol.Codec;
 
 import java.io.IOException;
 
-/** Everything the server knows about one connected phone. */
+// Everything the server knows about one connected phone.
 public class ClientSession {
     private final WebSocket ws;
-    public final Codec codec;            // the protocol this phone chose: JSON or CHTP
-    public final String address;         // the phone's IP address and port
+    public final Codec codec;
+    public final String address;
     public final long connectedAt = System.currentTimeMillis();
 
-    public String user;                  // null until the phone logs in
-    public boolean live;                 // true after SYNC: new messages are pushed to it instantly
-    public long rttMillis = -1;          // round-trip time the phone measured (-1 = not known yet)
+    // null until the phone logs in
+    public String user;
+    // true after SYNC_DONE, from then on the phone gets new messages live
+    public boolean live;
+    // round-trip time the phone measured with PING/PONG, shown on the dashboard
+    public long rttMillis = -1;
 
     public ClientSession(WebSocket ws, Codec codec, String address) {
         this.ws = ws;
@@ -21,10 +24,10 @@ public class ClientSession {
         this.address = address;
     }
 
-    /** Sends text to the phone. If that fails the phone is gone, so its connection is closed. */
     public void sendText(String text) {
         try {
             ws.send(text);
+        // sending failed, so the phone is gone: close it and its thread cleans up
         } catch (IOException e) {
             ws.close();
         }

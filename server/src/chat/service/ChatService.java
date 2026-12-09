@@ -15,10 +15,14 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
+// The chat logic: login, sending messages, offline sync and groups.
+// Every public method is synchronized, so the server handles one packet at a time.
+// That keeps message ids in order, which is what makes SYNC work.
 public class ChatService {
     private final Store store;
     private final Metrics metrics;
     private final List<ClientSession> sessions = new ArrayList<>();
+    // login token -> username, so a phone can reconnect without the password
     private final Map<String, String> tokens = new HashMap<>();
 
     public ChatService(Store store, Metrics metrics) {
@@ -38,11 +42,14 @@ public class ChatService {
         if (s.user != null) sendToEveryone(usersPacket());
     }
 
+    // called for every packet a phone sends
     public synchronized void onMessage(ClientSession s, String text) {
         Packet p;
         try {
+            // decode with this phone's own protocol (JSON or CHTP)
             p = s.codec.decode(text);
         } catch (RuntimeException e) {
+            // broken packet: answer with an error but keep the connection open
             metrics.countBadPacket();
             sendError(s, "bad_packet", e.getMessage());
             return;
@@ -55,6 +62,7 @@ public class ChatService {
                 send(s, new Packet("PONG").put("t", p.get("t", "")));
             } else if (p.type.equals("AUTH")) {
                 handleAuth(s, p);
+            // everything below needs a logged-in user
             } else if (s.user == null) {
                 sendError(s, "not_logged_in", "Log in first");
             } else if (p.type.equals("SYNC")) {
@@ -73,6 +81,7 @@ public class ChatService {
         }
     }
 
+    // mode is "register", "login" or "token" (automatic re-login after a reconnect)
     private void handleAuth(ClientSession s, Packet p) throws IOException {
         String mode = p.get("mode");
         String user;
@@ -114,6 +123,7 @@ public class ChatService {
         }
     }
 
+    // send every message newer than the phone's last id, but only from chats it belongs to
     private void handleSync(ClientSession s, Packet p) {
         long after = Long.parseLong(p.get("after"));
         for (Message m : store.messagesAfter(after)) {
@@ -122,6 +132,7 @@ public class ChatService {
             }
         }
         send(s, new Packet("SYNC_DONE"));
+        // only now start pushing new messages, so old ones never arrive after new ones
         s.live = true;
     }
 
@@ -143,6 +154,8 @@ public class ChatService {
             return;
         }
 
+        // same sender + same cid = the phone re-sent after a reconnect:
+        // just send the ACK again, do not save or deliver it twice
         Message existing = store.findMessage(s.user, cid);
         if (existing != null) {
             metrics.countDuplicate();
@@ -150,9 +163,11 @@ public class ChatService {
             return;
         }
 
+        // saved to disk BEFORE the ACK, so an acknowledged message is never lost
         Message m = store.saveMessage(chat, s.user, cid, text);
         metrics.countMessage();
         send(s, m.toPacket("ACK"));
+        // deliver live to the other members, each in their own protocol
         for (ClientSession other : sessions) {
             if (other != s && other.live && members.contains(other.user)) {
                 send(other, m.toPacket("MSG"));
@@ -160,6 +175,7 @@ public class ChatService {
         }
     }
 
+    // the creator is always a member, the rest come from a comma-separated list
     private void handleCreateGroup(ClientSession s, Packet p) throws IOException {
         String name = p.get("name").trim();
         List<String> members = new ArrayList<>(List.of(s.user));
@@ -198,6 +214,7 @@ public class ChatService {
         }
     }
 
+    // encode in the receiver's protocol, so JSON and CHTP phones can chat with each other
     private void send(ClientSession s, Packet p) {
         String text = s.codec.encode(p);
         metrics.countSent(s.codec.name(), text);
@@ -208,6 +225,7 @@ public class ChatService {
         send(s, new Packet("ERROR").put("code", code).put("msg", message));
     }
 
+    // 16 random bytes as hex
     private String newToken(String user) {
         byte[] bytes = new byte[16];
         new SecureRandom().nextBytes(bytes);

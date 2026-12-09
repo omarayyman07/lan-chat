@@ -3,6 +3,8 @@ package chat.protocol;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+// Protocol 1: JSON. One flat object, every value is a string:
+// {"type":"SEND","chat":"d:alice:bob","cid":"a1b2","text":"hi"}
 public class JsonCodec implements Codec {
     public String name() {
         return "json";
@@ -16,6 +18,7 @@ public class JsonCodec implements Codec {
         return json.append('}').toString();
     }
 
+    // special characters must be escaped, e.g. a quote becomes \" and a new line becomes \n
     private static String quote(String text) {
         StringBuilder out = new StringBuilder("\"");
         for (char c : text.toCharArray()) {
@@ -30,6 +33,7 @@ public class JsonCodec implements Codec {
         return out.append('"').toString();
     }
 
+    // any mistake in the text throws IllegalArgumentException, which becomes ERROR bad_packet
     public Packet decode(String text) {
         Reader reader = new Reader(text);
         Map<String, String> fields = new LinkedHashMap<>();
@@ -49,6 +53,7 @@ public class JsonCodec implements Codec {
         return packet;
     }
 
+    // small hand-written reader that walks through the text one character at a time
     private static class Reader {
         private final String text;
         private int pos = 0;
@@ -85,6 +90,7 @@ public class JsonCodec implements Codec {
             if (pos != text.length()) throw new IllegalArgumentException("JSON: unexpected text after '}'");
         }
 
+        // reads "..." and undoes the escaping
         String readString() {
             expect('"');
             StringBuilder out = new StringBuilder();

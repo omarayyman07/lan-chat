@@ -8,6 +8,7 @@
 </head>
 <body>
 
+  <!-- login / register screen; the protocol chosen here is used for the whole session -->
   <form id="login">
     <h1>LAN Chat</h1>
     <label>Username <input id="username" autocapitalize="none" required></label>
@@ -23,6 +24,7 @@
     <button name="mode" value="register">Create account</button>
   </form>
 
+  <!-- chat screen: chat list on the left, open chat on the right (one at a time on a phone) -->
   <div id="app" hidden>
     <aside id="sidebar">
       <header>
@@ -54,6 +56,7 @@
     </main>
   </div>
 
+  <!-- protocol.js must load first, app.js uses it -->
   <script src="protocol.js"></script>
   <script src="app.js"></script>
 </body>

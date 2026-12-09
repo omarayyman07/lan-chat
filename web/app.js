@@ -1,3 +1,6 @@
+// Everything the page knows.
+// outbox = messages sent but not confirmed by the server yet (also saved in localStorage)
+// lastId = highest message id we have, used for SYNC after a reconnect
 const state = {
   protocol: Protocols.json,
   ws: null,
@@ -17,6 +20,7 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+// open the WebSocket to the same laptop that served this page, with the chosen protocol
 function connect() {
   state.ws = new WebSocket('ws://' + location.host + '/ws?proto=' + state.protocol.name);
   state.lastPong = Date.now();
@@ -25,6 +29,7 @@ function connect() {
   state.ws.onclose = () => disconnected();
 }
 
+// connection lost: show offline and try again in 2 seconds
 function disconnected() {
   if (state.ws) {
     state.ws.onclose = null;
@@ -43,14 +48,17 @@ function send(type, fields = {}) {
   state.ws.send(state.protocol.encode(type, textFields));
 }
 
+// heartbeat: PING every 3 s; if no PONG for 9 s the connection is dead, so reconnect
 setInterval(() => {
   if (!state.ws) return;
   if (Date.now() - state.lastPong > 9000) return disconnected();
   send('PING', { t: Date.now(), rtt: state.rtt ?? -1 });
 }, 3000);
 
+// reconnect right away when the phone gets its network back
 window.addEventListener('online', () => { if (state.login && !state.ws) connect(); });
 
+// handles every packet the server sends
 function handlePacket({ type, fields }) {
   if (type === 'AUTH_OK') {
     state.me = fields.user;
@@ -59,6 +67,7 @@ function handlePacket({ type, fields }) {
     state.outbox = JSON.parse(localStorage.getItem('outbox-' + state.me) || '[]');
     $('login').hidden = true;
     $('app').hidden = false;
+    // ask for everything we missed while offline
     send('SYNC', { after: state.lastId });
   } else if (type === 'USERS') {
     state.users = splitList(fields.all);
@@ -66,10 +75,12 @@ function handlePacket({ type, fields }) {
   } else if (type === 'GROUP') {
     state.groups['g:' + fields.id] = { name: fields.name, members: splitList(fields.members) };
   } else if (type === 'MSG' || type === 'ACK') {
+    // ACK = the server saved our message, so it can leave the outbox
     if (type === 'ACK') removeFromOutbox(fields.cid);
     saveMessage(fields);
   } else if (type === 'SYNC_DONE') {
     state.live = true;
+    // re-send anything that was never confirmed (the server ignores duplicates by cid)
     for (const m of state.outbox) send('SEND', m);
   } else if (type === 'PONG') {
     state.lastPong = Date.now();
@@ -82,12 +93,14 @@ function handlePacket({ type, fields }) {
   render();
 }
 
+// stored by id, so getting the same message twice just overwrites it
 function saveMessage(f) {
   if (!state.chats[f.chat]) state.chats[f.chat] = {};
   state.chats[f.chat][f.id] = { id: Number(f.id), from: f.from, text: f.text, time: Number(f.time) };
   state.lastId = Math.max(state.lastId, Number(f.id));
 }
 
+// new message: random cid, into the outbox first, then send if we are online
 function sendMessage(text) {
   const message = { chat: state.openChat, cid: randomId(), text };
   state.outbox.push(message);
@@ -149,6 +162,7 @@ function addChatButton(list, chatId, label, className) {
   list.append(item);
 }
 
+// confirmed messages first (sorted by id), then the outbox ones marked "sending..."
 function renderMessages() {
   const box = $('messages');
   box.innerHTML = '';
@@ -183,6 +197,7 @@ function smallText(text, className) {
   return div;
 }
 
+// both sides sort the two names, so they build the same chat id
 function directChatId(a, b) {
   return 'd:' + [a, b].sort().join(':');
 }
@@ -210,6 +225,7 @@ function showLogin(error) {
   $('login-error').textContent = error;
 }
 
+// the clicked button decides the mode: "login" or "register"
 $('login').onsubmit = (event) => {
   event.preventDefault();
   state.protocol = Protocols[$('protocol').value];
@@ -262,6 +278,7 @@ $('group-form').onsubmit = (event) => {
   $('new-group').open = false;
 };
 
+// logged in before? reconnect with the saved token instead of the password
 const saved = JSON.parse(localStorage.getItem('session') || 'null');
 if (saved) {
   state.protocol = Protocols[saved.protocol];
