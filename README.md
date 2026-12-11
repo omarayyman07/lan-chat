@@ -54,9 +54,11 @@ Server to phone: AUTH_OK, USERS, GROUP, MSG, ACK, SYNC_DONE, PONG, ERROR.
 - No duplicates: every message has a `cid`. If the same `cid` comes again, the server only sends the ACK again and doesn't save it twice. The phone also stores messages by their id.
 - Offline sync: the phone remembers the last message id it got. After reconnecting it sends SYNC with that id and the server sends everything newer.
 
-## 3. Additional features
+## 3. Additional features 
 1. Accounts and saved history. Users register with a password (stored as a salted SHA-256 hash). Users, groups and messages are saved in text files in `data/`, so nothing is lost when the server restarts, and logging in from another device brings back the whole history.
 2. Group chat. You can make a group from the page. Group messages go to every member, and members who were offline get them through SYNC.
+
+Storage details: data is kept in plain text files (`users.txt`, `groups.txt`, `messages.txt`), one record per line, only added at the end, and read back into memory at startup. Passwords are never saved in plain text: each user gets a random salt and the file stores SHA-256(salt + password).
 
 ## 4. Server metrics
 Open `/dashboard`. It shows the active connections, packets and bytes per second, number of messages, duplicates dropped, bad packets, the totals for each protocol, and the round-trip time of each phone. It updates every second.
